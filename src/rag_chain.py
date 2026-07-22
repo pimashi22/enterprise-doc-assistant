@@ -13,6 +13,21 @@ from langchain_chroma import Chroma
 from langchain_groq import ChatGroq
 from langchain.chains import RetrievalQA
 
+from langchain.prompts import PromptTemplate
+
+CUSTOM_PROMPT = PromptTemplate(
+    template="""You are a financial document assistant. Use ONLY the context below to answer the question.
+If the answer is not contained in the context, say "I don't have information about that in these documents" — do not use outside knowledge.
+
+Context:
+{context}
+
+Question: {question}
+
+Answer:""",
+    input_variables=["context", "question"],
+)
+
 PERSIST_DIR = "chroma_db"
 COLLECTION_NAME = "enterprise_docs"
 
@@ -39,6 +54,7 @@ def build_qa_chain(vectordb):
         llm=llm,
         retriever=retriever,
         return_source_documents=True,
+        chain_type_kwargs={"prompt": CUSTOM_PROMPT},
     )
     return qa_chain
 
