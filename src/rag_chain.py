@@ -38,6 +38,40 @@ PERSIST_DIR = "chroma_db"
 COLLECTION_NAME = "enterprise_docs"
 
 
+def get_deduplicated_retriever(vectordb, k=10, fetch_k=30):
+    """Fetches fetch_k candidates, deduplicates by (source, page) metadata,
+    and returns a retriever-like object yielding up to k unique chunks.
+    This avoids the same page being retrieved multiple times, which wastes
+    retrieval slots and can confuse the LLM with redundant near-identical text."""
+    base_retriever = vectordb.as_retriever(search_kwargs={"k": fetch_k})
+
+    from langchain_core.retrievers import BaseRetriever
+    from typing import List
+    from langchain_core.documents import Document
+    from langchain_core.callbacks import CallbackManagerForRetrieverRun
+
+    class DeduplicatingRetriever(BaseRetriever):
+        wrapped_retriever: object
+        target_k: int
+
+        def _get_relevant_documents(
+            self, query: str, *, run_manager: CallbackManagerForRetrieverRun
+        ) -> List[Document]:
+            candidates = self.wrapped_retriever.invoke(query)
+            seen = set()
+            unique_docs = []
+            for doc in candidates:
+                key = (doc.metadata.get("source"), doc.metadata.get("page"))
+                if key not in seen:
+                    seen.add(key)
+                    unique_docs.append(doc)
+                if len(unique_docs) >= self.target_k:
+                    break
+            return unique_docs
+
+    return DeduplicatingRetriever(wrapped_retriever=base_retriever, target_k=k)
+
+
 def load_vectorstore():
     embeddings = HuggingFaceEmbeddings(model_name="BAAI/bge-small-en-v1.5")
     vectordb = Chroma(
@@ -49,7 +83,7 @@ def load_vectorstore():
 
 
 def build_qa_chain(vectordb):
-    retriever = vectordb.as_retriever(search_kwargs={"k": 10})
+    retriever = get_deduplicated_retriever(vectordb, k=10, fetch_k=30)
 
     llm = ChatGroq(
         model="llama-3.3-70b-versatile",
@@ -67,7 +101,7 @@ def build_qa_chain(vectordb):
 def build_conversational_chain(vectordb):
     """Same as build_qa_chain, but tracks conversation history so follow-up
     questions like 'what about their margins?' resolve correctly."""
-    retriever = vectordb.as_retriever(search_kwargs={"k": 10})
+    retriever = get_deduplicated_retriever(vectordb, k=10, fetch_k=30)
     
 
     llm = ChatGroq(model="llama-3.3-70b-versatile", temperature=0)
