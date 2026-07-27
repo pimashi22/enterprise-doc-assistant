@@ -14,6 +14,7 @@ from langchain_groq import ChatGroq
 from langchain.chains import RetrievalQA
 
 from langchain.prompts import PromptTemplate
+from langchain.chains import ConversationalRetrievalChain
 
 CUSTOM_PROMPT = PromptTemplate(
     template="""You are a financial document assistant. Use ONLY the context below to answer the question.
@@ -26,6 +27,11 @@ Question: {question}
 
 Answer:""",
     input_variables=["context", "question"],
+)
+
+DOCUMENT_PROMPT = PromptTemplate(
+    template="[Source: {source}]\n{page_content}",
+    input_variables=["page_content", "source"],
 )
 
 PERSIST_DIR = "chroma_db"
@@ -43,7 +49,7 @@ def load_vectorstore():
 
 
 def build_qa_chain(vectordb):
-    retriever = vectordb.as_retriever(search_kwargs={"k": 6})
+    retriever = vectordb.as_retriever(search_kwargs={"k": 10})
 
     llm = ChatGroq(
         model="llama-3.3-70b-versatile",
@@ -54,9 +60,25 @@ def build_qa_chain(vectordb):
         llm=llm,
         retriever=retriever,
         return_source_documents=True,
-        chain_type_kwargs={"prompt": CUSTOM_PROMPT},
+        chain_type_kwargs={"prompt": CUSTOM_PROMPT, "document_prompt": DOCUMENT_PROMPT},
     )
     return qa_chain
+
+def build_conversational_chain(vectordb):
+    """Same as build_qa_chain, but tracks conversation history so follow-up
+    questions like 'what about their margins?' resolve correctly."""
+    retriever = vectordb.as_retriever(search_kwargs={"k": 10})
+    
+
+    llm = ChatGroq(model="llama-3.3-70b-versatile", temperature=0)
+
+    conversational_chain = ConversationalRetrievalChain.from_llm(
+        llm=llm,
+        retriever=retriever,
+        return_source_documents=True,
+        combine_docs_chain_kwargs={"prompt": CUSTOM_PROMPT, "document_prompt": DOCUMENT_PROMPT},
+    )
+    return conversational_chain
 
 
 if __name__ == "__main__":

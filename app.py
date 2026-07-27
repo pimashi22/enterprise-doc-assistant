@@ -1,26 +1,24 @@
 """
 Enterprise Document Intelligence Assistant — Streamlit UI
 """
+import os
+import sys
 import tempfile
+import streamlit as st
+
+os.environ["ANONYMIZED_TELEMETRY"] = "False"
+
+# Allow importing from src/ — this MUST happen before any "from rag_chain import ..." line
+sys.path.append(os.path.join(os.path.dirname(__file__), "src"))
+
 from langchain_community.document_loaders import PyPDFLoader
 from langchain_huggingface import HuggingFaceEmbeddings
 from langchain_chroma import Chroma
 from langchain.text_splitter import RecursiveCharacterTextSplitter
-from rag_chain import CUSTOM_PROMPT
-from langchain.chains import RetrievalQA
+from langchain.chains import RetrievalQA, ConversationalRetrievalChain
 from langchain_groq import ChatGroq
 
-import os
-import sys
-import streamlit as st
-from langchain.chains import ConversationalRetrievalChain
-
-os.environ["ANONYMIZED_TELEMETRY"] = "False"
-
-# Allow importing from src/
-sys.path.append(os.path.join(os.path.dirname(__file__), "src"))
-
-from rag_chain import load_vectorstore, build_qa_chain
+from rag_chain import load_vectorstore, build_conversational_chain, CUSTOM_PROMPT
 
 st.set_page_config(
     page_title="Enterprise Document Assistant",
@@ -34,7 +32,7 @@ def get_qa_chain():
     """Cached so this heavy setup (loading the vector store + LLM) only runs once,
     not on every single user interaction."""
     vectordb = load_vectorstore()
-    return build_qa_chain(vectordb)
+    return build_conversational_chain(vectordb)
 
 
 qa_chain = get_qa_chain()
@@ -83,11 +81,11 @@ def build_temp_chain_from_upload(uploaded_files):
     retriever = temp_vectordb.as_retriever(search_kwargs={"k": 6})
     llm = ChatGroq(model="llama-3.3-70b-versatile", temperature=0)
 
-    temp_chain = RetrievalQA.from_chain_type(
+    temp_chain = ConversationalRetrievalChain.from_llm(
         llm=llm,
         retriever=retriever,
         return_source_documents=True,
-        chain_type_kwargs={"prompt": CUSTOM_PROMPT},
+        combine_docs_chain_kwargs={"prompt": CUSTOM_PROMPT},
     )
     return temp_chain
 
@@ -181,9 +179,19 @@ if question:
     # Generate the answer
     with st.chat_message("assistant"):
         with st.spinner("Thinking..."):
+            # Build chat history as (question, answer) pairs for the chain to use as context
+            chat_history_pairs = []
+            messages = st.session_state["messages"]
+            for i in range(0, len(messages) - 1, 2):
+                if messages[i]["role"] == "user" and messages[i+1]["role"] == "assistant":
+                    chat_history_pairs.append((messages[i]["content"], messages[i+1]["content"]))
+
             active_chain = st.session_state.get("temp_chain", qa_chain)
-            result = active_chain.invoke({"query": question})
-            answer = result["result"]
+            result = active_chain.invoke({
+                "question": question,
+                "chat_history": chat_history_pairs,
+            })
+            answer = result["answer"]
             sources = [
                 f"{doc.metadata.get('source', 'unknown')} (page {doc.metadata.get('page', '?')})"
                 for doc in result["source_documents"]
