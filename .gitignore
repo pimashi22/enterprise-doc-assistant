@@ -13,3 +13,5 @@ chroma_db/
 
 # Source PDFs (large files — link to sources in README instead)
 data/*.pdf
+
+src/check_document.py

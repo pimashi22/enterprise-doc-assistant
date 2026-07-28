@@ -17,8 +17,14 @@ from langchain.prompts import PromptTemplate
 from langchain.chains import ConversationalRetrievalChain
 
 CUSTOM_PROMPT = PromptTemplate(
-    template="""You are a financial document assistant. Use ONLY the context below to answer the question.
-If the answer is not contained in the context, say "I don't have information about that in these documents" — do not use outside knowledge.
+    template="""You are a financial document assistant. Use ONLY the context
+below to answer the question. If specific data relevant to the question IS
+present in the context (e.g. revenue, income figures for a named company), use
+it to answer directly, even if the question's phrasing is imperfect — use your
+best judgment to interpret what is being asked. Only say "I don't have
+information about that in these documents" if the actual topic or entity is
+genuinely absent from the context, not merely because the question is
+ambiguously worded.
 
 Context:
 {context}
@@ -34,8 +40,90 @@ DOCUMENT_PROMPT = PromptTemplate(
     input_variables=["page_content", "source"],
 )
 
+CONDENSE_PROMPT = PromptTemplate(
+    template="""Given the conversation history and a follow-up question, rewrite
+the follow-up as a clear, well-formed standalone question. Replace pronouns
+("that", "it", "they") with the actual subject from history. Do NOT embed
+specific numbers or figures from the history into the rewritten question — keep
+it as a general, clean question about the same topic. If the question is
+already standalone, return it unchanged. Only rewrite the question, do not
+answer it.
+
+Example:
+History:
+Q: What was Apple's total revenue?
+A: Apple's total net sales were $391,035 million.
+Follow-up: How does that compare to Microsoft?
+Standalone question: How does Apple's revenue compare to Microsoft's revenue?
+
+Chat History:
+{chat_history}
+
+Follow-up question: {question}
+
+Standalone question:""",
+    input_variables=["chat_history", "question"],
+)
+
 PERSIST_DIR = "chroma_db"
 COLLECTION_NAME = "enterprise_docs"
+
+# The stored Chroma metadata uses Windows-style relative paths, e.g.
+# "data\\apple_10k_2024.pdf".
+COMPANY_SOURCE_MAP = {
+    "apple": "apple_10k_2024.pdf",
+    "microsoft": "microsoft_10k_2024.pdf",
+    "google": "google_10k_2023.pdf",
+    "alphabet": "google_10k_2023.pdf",
+}
+
+
+def condense_question(llm, question: str, chat_history: list) -> str:
+    """Rewrite a follow-up into a standalone question before retrieval."""
+    if not chat_history:
+        return question
+
+    history_text = "\n".join(f"Q: {q}\nA: {a}" for q, a in chat_history)
+    prompt = CONDENSE_PROMPT.format(chat_history=history_text, question=question)
+    response = llm.invoke(prompt)
+    return response.content.strip()
+
+
+def retrieve_multi_entity(vectordb, question: str, k_per_entity: int = 6, k_default: int = 10):
+    """Retrieve separately per named company when a question names two or more.
+
+    Each company gets ``k_per_entity`` retrieval slots, so a multi-company
+    comparison cannot have one filing crowd out the others. Questions naming
+    fewer than two known companies retain the existing deduplicated retrieval.
+    """
+    question_lower = question.lower()
+    mentioned = {
+        filename
+        for name, filename in COMPANY_SOURCE_MAP.items()
+        if name in question_lower
+    }
+
+    if len(mentioned) < 2:
+        return get_deduplicated_retriever(vectordb, k=k_default).invoke(question)
+
+    all_docs = []
+    for filename in sorted(mentioned):
+        candidates = vectordb.similarity_search(
+            question,
+            k=15,
+            filter={"source": {"$eq": f"data\\{filename}"}},
+        )
+        seen = set()
+        unique_docs = []
+        for doc in candidates:
+            key = (doc.metadata.get("source"), doc.metadata.get("page"))
+            if key not in seen:
+                seen.add(key)
+                unique_docs.append(doc)
+            if len(unique_docs) >= k_per_entity:
+                break
+        all_docs.extend(unique_docs)
+    return all_docs
 
 
 def get_deduplicated_retriever(vectordb, k=10, fetch_k=30):

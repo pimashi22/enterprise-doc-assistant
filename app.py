@@ -2,8 +2,10 @@
 Enterprise Document Intelligence Assistant — Streamlit UI
 """
 import os
+import re
 import sys
 import tempfile
+import groq
 import streamlit as st
 
 os.environ["ANONYMIZED_TELEMETRY"] = "False"
@@ -18,7 +20,13 @@ from langchain.text_splitter import RecursiveCharacterTextSplitter
 from langchain.chains import RetrievalQA, ConversationalRetrievalChain
 from langchain_groq import ChatGroq
 
-from rag_chain import load_vectorstore, build_conversational_chain, CUSTOM_PROMPT
+from rag_chain import (
+    CUSTOM_PROMPT,
+    DOCUMENT_PROMPT,
+    condense_question,
+    load_vectorstore,
+    retrieve_multi_entity,
+)
 
 st.set_page_config(
     page_title="Enterprise Document Assistant",
@@ -28,14 +36,40 @@ st.set_page_config(
 
 
 @st.cache_resource(show_spinner="Loading knowledge base...")
-def get_qa_chain():
-    """Cached so this heavy setup (loading the vector store + LLM) only runs once,
-    not on every single user interaction."""
+def get_default_resources():
+    """Cache the default vector store and LLM instead of a fixed retriever chain."""
     vectordb = load_vectorstore()
-    return build_conversational_chain(vectordb)
+    llm = ChatGroq(model="llama-3.3-70b-versatile", temperature=0)
+    return vectordb, llm
 
 
-qa_chain = get_qa_chain()
+vectordb, llm = get_default_resources()
+
+
+def invoke_with_rate_limit_handling(invoke):
+    """Run an LLM call without exposing Groq rate-limit tracebacks to users."""
+    try:
+        return invoke()
+    except groq.RateLimitError as error:
+        match = re.search(
+            r"try again in\s+((?:\d+m\s*)?\d+(?:\.\d+)?s)",
+            str(error),
+            re.IGNORECASE,
+        )
+        if match:
+            wait_time = match.group(1).replace(" ", "")
+            message = (
+                "This app has hit its daily usage limit for the AI model. "
+                f"Please try again in approximately {wait_time}."
+            )
+        else:
+            message = (
+                "This app has hit its daily usage limit for the AI model. "
+                "Please try again later."
+            )
+        st.error(message)
+        return None
+
 
 # ---------- HEADER ----------
 st.title("📊 Enterprise Document Assistant")
@@ -186,11 +220,59 @@ if question:
                 if messages[i]["role"] == "user" and messages[i+1]["role"] == "assistant":
                     chat_history_pairs.append((messages[i]["content"], messages[i+1]["content"]))
 
-            active_chain = st.session_state.get("temp_chain", qa_chain)
-            result = active_chain.invoke({
-                "question": question,
-                "chat_history": chat_history_pairs,
-            })
+            if active_chain := st.session_state.get("temp_chain"):
+                # Uploaded documents continue to use their isolated temporary chain.
+                result = invoke_with_rate_limit_handling(
+                    lambda: active_chain.invoke({
+                        "question": question,
+                        "chat_history": chat_history_pairs,
+                    })
+                )
+                if result is None:
+                    st.session_state["messages"].pop()
+                    st.stop()
+            else:
+                # Direct invocation is required because RetrievalQA and
+                # ConversationalRetrievalChain cannot use per-entity retrieval.
+                # Keep `question` for display, but resolve follow-up references
+                # before entity detection and retrieval.
+                standalone_question = invoke_with_rate_limit_handling(
+                    lambda: condense_question(llm, question, chat_history_pairs)
+                )
+                if standalone_question is None:
+                    st.session_state["messages"].pop()
+                    st.stop()
+                source_documents = retrieve_multi_entity(vectordb, standalone_question)
+                context = "\n\n".join(
+                    DOCUMENT_PROMPT.format(
+                        page_content=doc.page_content,
+                        source=doc.metadata.get("source", "unknown"),
+                    )
+                    for doc in source_documents
+                )
+
+                print("=" * 50)
+                print(f"STANDALONE QUESTION: {standalone_question}")
+                print(f"CONTEXT LENGTH: {len(context)} characters")
+                print(f"CONTEXT PREVIEW:\n{context[:1500]}")
+                print("=" * 50)
+
+                response = invoke_with_rate_limit_handling(
+                    lambda: llm.invoke(
+                        CUSTOM_PROMPT.format(
+                            context=context,
+                            question=standalone_question,
+                        )
+                    )
+                )
+                if response is None:
+                    st.session_state["messages"].pop()
+                    st.stop()
+                answer = response.content
+                result = {
+                    "answer": answer,
+                    "source_documents": source_documents,
+                }
             answer = result["answer"]
             sources = [
                 f"{doc.metadata.get('source', 'unknown')} (page {doc.metadata.get('page', '?')})"
