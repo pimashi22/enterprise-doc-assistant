@@ -8,8 +8,7 @@ __pycache__/
 # Environment variables / API keys
 .env
 
-# Vector database (regenerated from source docs, don't need to version it)
-chroma_db/
+
 
 # Source PDFs (large files — link to sources in README instead)
 data/*.pdf
