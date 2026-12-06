@@ -2,12 +2,9 @@
 Enterprise Document Intelligence Assistant — Streamlit UI
 """
 import os
-import re
 import shutil
 import sys
 import tempfile
-import time
-import groq
 import streamlit as st
 
 os.environ["ANONYMIZED_TELEMETRY"] = "False"
@@ -19,8 +16,6 @@ from config import (
     EMBEDDING_MODEL,
     GROQ_MODEL,
     LLM_TEMPERATURE,
-    MAX_PROVIDER_ATTEMPTS,
-    RETRY_BACKOFF_BASE_SECONDS,
     UPLOAD_CHUNK_OVERLAP,
     UPLOAD_CHUNK_SIZE,
     UPLOAD_RETRIEVAL_K,
@@ -33,14 +28,14 @@ from langchain.chains import RetrievalQA, ConversationalRetrievalChain
 from langchain_groq import ChatGroq
 
 from rag_chain import (
-    CUSTOM_PROMPT,
     DOCUMENT_PROMPT,
-    HYBRID_PROMPT,
     EmptyVectorStoreError,
     condense_question,
     load_vectorstore,
     retrieve_multi_entity,
+    select_answer_prompt,
 )
+from provider_errors import invoke_with_provider_retry
 
 st.set_page_config(
     page_title="Enterprise Document Assistant",
@@ -73,52 +68,8 @@ except EmptyVectorStoreError as error:
 
 
 def invoke_with_rate_limit_handling(invoke):
-    """Retry transient Groq failures and show friendly errors without tracebacks."""
-    retryable_errors = (
-        groq.RateLimitError,
-        groq.APIConnectionError,
-        groq.APITimeoutError,
-    )
-    for attempt in range(MAX_PROVIDER_ATTEMPTS):
-        try:
-            return invoke()
-        except retryable_errors as error:
-            if attempt + 1 < MAX_PROVIDER_ATTEMPTS:
-                time.sleep(RETRY_BACKOFF_BASE_SECONDS * (2**attempt))
-                continue
-            if isinstance(error, groq.RateLimitError):
-                match = re.search(
-                    r"try again in\s+((?:\d+m\s*)?\d+(?:\.\d+)?s)",
-                    str(error),
-                    re.IGNORECASE,
-                )
-                wait_message = (
-                    f" Please try again in approximately {match.group(1).replace(' ', '')}."
-                    if match
-                    else " Please wait a moment and try again."
-                )
-                st.error(f"The AI provider is rate limiting requests.{wait_message}")
-            elif isinstance(error, groq.APITimeoutError):
-                st.error("The AI provider took too long to respond. Please try again.")
-            else:
-                st.error(
-                    "Could not connect to the AI provider. Check your connection "
-                    "and try again."
-                )
-        except groq.AuthenticationError:
-            st.error(
-                "The AI provider rejected the credentials. Check that GROQ_API_KEY "
-                "is valid."
-            )
-        except groq.APIStatusError as error:
-            st.error(
-                "The AI provider returned an error "
-                f"(HTTP {error.status_code}). Please try again later."
-            )
-        except Exception:
-            st.error("An unexpected AI provider error occurred. Please try again.")
-        return None
-    return None
+    """Retry transient failures and display friendly provider errors."""
+    return invoke_with_provider_retry(invoke, st.error)
 
 
 # ---------- HEADER ----------
@@ -178,7 +129,9 @@ def build_temp_chain_from_upload(uploaded_files):
             llm=llm,
             retriever=retriever,
             return_source_documents=True,
-            combine_docs_chain_kwargs={"prompt": HYBRID_PROMPT},
+            combine_docs_chain_kwargs={
+                "prompt": select_answer_prompt(uploaded_documents=True)
+            },
         )
     except Exception:
         shutil.rmtree(temp_dir, ignore_errors=True)
@@ -344,7 +297,7 @@ if question:
 
                 response = invoke_with_rate_limit_handling(
                     lambda: llm.invoke(
-                        CUSTOM_PROMPT.format(
+                        select_answer_prompt().format(
                             context=context,
                             question=standalone_question,
                         )

@@ -128,6 +128,16 @@ class EmptyVectorStoreError(RuntimeError):
     """Raised when the configured Chroma collection is missing or empty."""
 
 
+def select_answer_prompt(uploaded_documents=False):
+    """Choose strict grounding for indexed docs and hybrid grounding for uploads."""
+    return HYBRID_PROMPT if uploaded_documents else CUSTOM_PROMPT
+
+
+def company_source_path(filename):
+    """Return a Chroma source path using forward slashes on every platform."""
+    return (Path(DATA_DIR.name) / filename).as_posix()
+
+
 def condense_question(llm, question: str, chat_history: list) -> str:
     """Rewrite a follow-up into a standalone question before retrieval."""
     if not chat_history:
@@ -168,7 +178,7 @@ def retrieve_multi_entity(
             k=COMPANY_CANDIDATE_K,
             filter={
                 "source": {
-                    "$eq": (Path(DATA_DIR.name) / filename).as_posix(),
+                    "$eq": company_source_path(filename),
                 }
             },
         )
@@ -254,7 +264,10 @@ def build_qa_chain(vectordb):
         llm=llm,
         retriever=retriever,
         return_source_documents=True,
-        chain_type_kwargs={"prompt": CUSTOM_PROMPT, "document_prompt": DOCUMENT_PROMPT},
+        chain_type_kwargs={
+            "prompt": select_answer_prompt(),
+            "document_prompt": DOCUMENT_PROMPT,
+        },
     )
     return qa_chain
 
@@ -274,7 +287,10 @@ def build_conversational_chain(vectordb):
         llm=llm,
         retriever=retriever,
         return_source_documents=True,
-        combine_docs_chain_kwargs={"prompt": CUSTOM_PROMPT, "document_prompt": DOCUMENT_PROMPT},
+        combine_docs_chain_kwargs={
+            "prompt": select_answer_prompt(),
+            "document_prompt": DOCUMENT_PROMPT,
+        },
     )
     return conversational_chain
 

@@ -52,13 +52,7 @@ def chunk_documents(documents):
     return chunks
 
 
-if __name__ == "__main__":
-    documents = load_all_documents()
-    print(f"\nTotal pages loaded across all documents: {len(documents)}")
-
-    chunks = chunk_documents(documents)
-    print(f"Total chunks created: {len(chunks)}")
-
+def print_chunk_previews(chunks):
     if chunks:
         print("\n--- Preview of chunk #0 ---")
         print(chunks[0].page_content)
@@ -69,3 +63,13 @@ if __name__ == "__main__":
     if len(chunks) > 1:
         print("\n--- Preview of chunk #1 (should overlap slightly with #0) ---")
         print(chunks[1].page_content)
+
+
+if __name__ == "__main__":
+    documents = load_all_documents()
+    print(f"\nTotal pages loaded across all documents: {len(documents)}")
+
+    chunks = chunk_documents(documents)
+    print(f"Total chunks created: {len(chunks)}")
+
+    print_chunk_previews(chunks)

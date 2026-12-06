@@ -44,7 +44,7 @@ def build_vectorstore(chunks):
     return vectordb
 
 
-if __name__ == "__main__":
+def main():
     pdf_files = list_pdf_files()
     if not pdf_files:
         expected_files = "\n".join(
@@ -71,3 +71,7 @@ if __name__ == "__main__":
     for i, doc in enumerate(results):
         print(f"\nResult {i+1} (source: {doc.metadata.get('source')}, page: {doc.metadata.get('page')}):")
         print(doc.page_content[:300])
+
+
+if __name__ == "__main__":
+    main()
