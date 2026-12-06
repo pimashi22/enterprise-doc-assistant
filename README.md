@@ -21,7 +21,7 @@
 </p>
 
 <p align="center">
-  <a href="https://https://enterprise-doc-assistant.streamlit.app/"><img src="https://img.shields.io/badge/🚀%20Live%20Demo-Open%20App-success?style=for-the-badge" alt="Live Demo"></a>
+  <a href="https://enterprise-doc-assistant.streamlit.app/"><img src="https://img.shields.io/badge/🚀%20Live%20Demo-Open%20App-success?style=for-the-badge" alt="Live Demo"></a>
 </p>
 
 <p align="center">
@@ -43,6 +43,11 @@
 </p>
 -->
 
+---
+
+## 🚀 Live Demo
+
+> **[👉 Try the Live App](https://enterprise-doc-assistant.streamlit.app/)**
 ---
 
 <a id="overview"></a>
