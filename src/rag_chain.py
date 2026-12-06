@@ -3,6 +3,7 @@ Step 4 of the RAG pipeline: connect retrieval to the LLM to generate real answer
 """
 
 import os
+from pathlib import Path
 from dotenv import load_dotenv
 
 load_dotenv()  # reads GROQ_API_KEY from your .env file into the environment
@@ -15,6 +16,21 @@ from langchain.chains import RetrievalQA
 
 from langchain.prompts import PromptTemplate
 from langchain.chains import ConversationalRetrievalChain
+
+from config import (
+    COLLECTION_NAME,
+    COMPANY_CANDIDATE_K,
+    COMPANY_RETRIEVAL_K,
+    COMPANY_SOURCE_MAP,
+    DATA_DIR,
+    DEFAULT_FETCH_K,
+    DEFAULT_RETRIEVAL_K,
+    EMBEDDING_MODEL,
+    GROQ_MODEL,
+    INDEX_SETUP_MESSAGE,
+    LLM_TEMPERATURE,
+    PERSIST_DIR,
+)
 
 CUSTOM_PROMPT = PromptTemplate(
     template="""You are a document assistant. Answer using ONLY the context
@@ -108,18 +124,8 @@ Standalone question:""",
     input_variables=["chat_history", "question"],
 )
 
-PERSIST_DIR = "chroma_db"
-COLLECTION_NAME = "enterprise_docs"
-GROQ_MODEL = "openai/gpt-oss-120b"
-
-# The stored Chroma metadata uses Windows-style relative paths, e.g.
-# "data\\apple_10k_2024.pdf".
-COMPANY_SOURCE_MAP = {
-    "apple": "apple_10k_2024.pdf",
-    "microsoft": "microsoft_10k_2024.pdf",
-    "google": "google_10k_2023.pdf",
-    "alphabet": "google_10k_2023.pdf",
-}
+class EmptyVectorStoreError(RuntimeError):
+    """Raised when the configured Chroma collection is missing or empty."""
 
 
 def condense_question(llm, question: str, chat_history: list) -> str:
@@ -133,7 +139,12 @@ def condense_question(llm, question: str, chat_history: list) -> str:
     return response.content.strip()
 
 
-def retrieve_multi_entity(vectordb, question: str, k_per_entity: int = 6, k_default: int = 10):
+def retrieve_multi_entity(
+    vectordb,
+    question: str,
+    k_per_entity: int = COMPANY_RETRIEVAL_K,
+    k_default: int = DEFAULT_RETRIEVAL_K,
+):
     """Retrieve separately per named company when a question names two or more.
 
     Each company gets ``k_per_entity`` retrieval slots, so a multi-company
@@ -154,8 +165,12 @@ def retrieve_multi_entity(vectordb, question: str, k_per_entity: int = 6, k_defa
     for filename in sorted(mentioned):
         candidates = vectordb.similarity_search(
             question,
-            k=15,
-            filter={"source": {"$eq": f"data\\{filename}"}},
+            k=COMPANY_CANDIDATE_K,
+            filter={
+                "source": {
+                    "$eq": (Path(DATA_DIR.name) / filename).as_posix(),
+                }
+            },
         )
         seen = set()
         unique_docs = []
@@ -170,7 +185,11 @@ def retrieve_multi_entity(vectordb, question: str, k_per_entity: int = 6, k_defa
     return all_docs
 
 
-def get_deduplicated_retriever(vectordb, k=10, fetch_k=30):
+def get_deduplicated_retriever(
+    vectordb,
+    k=DEFAULT_RETRIEVAL_K,
+    fetch_k=DEFAULT_FETCH_K,
+):
     """Fetches fetch_k candidates, deduplicates by (source, page) metadata,
     and returns a retriever-like object yielding up to k unique chunks.
     This avoids the same page being retrieved multiple times, which wastes
@@ -205,21 +224,30 @@ def get_deduplicated_retriever(vectordb, k=10, fetch_k=30):
 
 
 def load_vectorstore():
-    embeddings = HuggingFaceEmbeddings(model_name="BAAI/bge-small-en-v1.5")
+    if not PERSIST_DIR.is_dir():
+        raise EmptyVectorStoreError(INDEX_SETUP_MESSAGE)
+
+    embeddings = HuggingFaceEmbeddings(model_name=EMBEDDING_MODEL)
     vectordb = Chroma(
         collection_name=COLLECTION_NAME,
         embedding_function=embeddings,
-        persist_directory=PERSIST_DIR,
+        persist_directory=str(PERSIST_DIR),
     )
+    if not vectordb.get(limit=1, include=["metadatas"])["ids"]:
+        raise EmptyVectorStoreError(INDEX_SETUP_MESSAGE)
     return vectordb
 
 
 def build_qa_chain(vectordb):
-    retriever = get_deduplicated_retriever(vectordb, k=10, fetch_k=30)
+    retriever = get_deduplicated_retriever(
+        vectordb,
+        k=DEFAULT_RETRIEVAL_K,
+        fetch_k=DEFAULT_FETCH_K,
+    )
 
     llm = ChatGroq(
         model=GROQ_MODEL,
-        temperature=0,  # 0 = deterministic, factual answers (not creative) - important for financial data
+        temperature=LLM_TEMPERATURE,
     )
 
     qa_chain = RetrievalQA.from_chain_type(
@@ -233,10 +261,14 @@ def build_qa_chain(vectordb):
 def build_conversational_chain(vectordb):
     """Same as build_qa_chain, but tracks conversation history so follow-up
     questions like 'what about their margins?' resolve correctly."""
-    retriever = get_deduplicated_retriever(vectordb, k=10, fetch_k=30)
+    retriever = get_deduplicated_retriever(
+        vectordb,
+        k=DEFAULT_RETRIEVAL_K,
+        fetch_k=DEFAULT_FETCH_K,
+    )
     
 
-    llm = ChatGroq(model=GROQ_MODEL, temperature=0)
+    llm = ChatGroq(model=GROQ_MODEL, temperature=LLM_TEMPERATURE)
 
     conversational_chain = ConversationalRetrievalChain.from_llm(
         llm=llm,

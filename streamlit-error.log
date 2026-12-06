@@ -1,0 +1,49 @@
+Traceback (most recent call last):
+  File "<frozen runpy>", line 198, in _run_module_as_main
+  File "<frozen runpy>", line 88, in _run_code
+  File "C:\Users\User\Documents\enterprise-doc-assistant\venv\Lib\site-packages\streamlit\__main__.py", line 20, in <module>
+    main(prog_name="streamlit")
+  File "C:\Users\User\Documents\enterprise-doc-assistant\venv\Lib\site-packages\click\core.py", line 1569, in __call__
+    return self.main(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\User\Documents\enterprise-doc-assistant\venv\Lib\site-packages\click\core.py", line 1490, in main
+    rv = self.invoke(ctx)
+         ^^^^^^^^^^^^^^^^
+  File "C:\Users\User\Documents\enterprise-doc-assistant\venv\Lib\site-packages\click\core.py", line 1970, in invoke
+    return _process_result(sub_ctx.command.invoke(sub_ctx))
+                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\User\Documents\enterprise-doc-assistant\venv\Lib\site-packages\click\core.py", line 1353, in invoke
+    return ctx.invoke(self.callback, **ctx.params)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\User\Documents\enterprise-doc-assistant\venv\Lib\site-packages\click\core.py", line 907, in invoke
+    return callback(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\User\Documents\enterprise-doc-assistant\venv\Lib\site-packages\streamlit\web\cli.py", line 238, in main_run
+    _main_run(target, args, flag_options=kwargs)
+  File "C:\Users\User\Documents\enterprise-doc-assistant\venv\Lib\site-packages\streamlit\web\cli.py", line 274, in _main_run
+    bootstrap.run(file, is_hello, args, flag_options)
+  File "C:\Users\User\Documents\enterprise-doc-assistant\venv\Lib\site-packages\streamlit\web\bootstrap.py", line 326, in run
+    asyncio.run(run_server())
+  File "C:\Users\User\AppData\Local\Python\pythoncore-3.11-64\Lib\asyncio\runners.py", line 190, in run
+    return runner.run(main)
+           ^^^^^^^^^^^^^^^^
+  File "C:\Users\User\AppData\Local\Python\pythoncore-3.11-64\Lib\asyncio\runners.py", line 118, in run
+    return self._loop.run_until_complete(task)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\User\AppData\Local\Python\pythoncore-3.11-64\Lib\asyncio\base_events.py", line 654, in run_until_complete
+    return future.result()
+           ^^^^^^^^^^^^^^^
+  File "C:\Users\User\Documents\enterprise-doc-assistant\venv\Lib\site-packages\streamlit\web\bootstrap.py", line 314, in run_server
+    await server.start()
+  File "C:\Users\User\Documents\enterprise-doc-assistant\venv\Lib\site-packages\streamlit\web\server\server.py", line 270, in start
+    start_listening(app)
+  File "C:\Users\User\Documents\enterprise-doc-assistant\venv\Lib\site-packages\streamlit\web\server\server.py", line 130, in start_listening
+    start_listening_tcp_socket(http_server)
+  File "C:\Users\User\Documents\enterprise-doc-assistant\venv\Lib\site-packages\streamlit\web\server\server.py", line 197, in start_listening_tcp_socket
+    http_server.listen(port, address)
+  File "C:\Users\User\Documents\enterprise-doc-assistant\venv\Lib\site-packages\tornado\tcpserver.py", line 183, in listen
+    sockets = bind_sockets(
+              ^^^^^^^^^^^^^
+  File "C:\Users\User\Documents\enterprise-doc-assistant\venv\Lib\site-packages\tornado\netutil.py", line 162, in bind_sockets
+    sock.bind(sockaddr)
+PermissionError: [WinError 10013] An attempt was made to access a socket in a way forbidden by its access permissions

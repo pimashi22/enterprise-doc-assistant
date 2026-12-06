@@ -3,8 +3,10 @@ Enterprise Document Intelligence Assistant — Streamlit UI
 """
 import os
 import re
+import shutil
 import sys
 import tempfile
+import time
 import groq
 import streamlit as st
 
@@ -13,6 +15,16 @@ os.environ["ANONYMIZED_TELEMETRY"] = "False"
 # Allow importing from src/ — this MUST happen before any "from rag_chain import ..." line
 sys.path.append(os.path.join(os.path.dirname(__file__), "src"))
 
+from config import (
+    EMBEDDING_MODEL,
+    GROQ_MODEL,
+    LLM_TEMPERATURE,
+    MAX_PROVIDER_ATTEMPTS,
+    RETRY_BACKOFF_BASE_SECONDS,
+    UPLOAD_CHUNK_OVERLAP,
+    UPLOAD_CHUNK_SIZE,
+    UPLOAD_RETRIEVAL_K,
+)
 from langchain_community.document_loaders import PyPDFLoader
 from langchain_huggingface import HuggingFaceEmbeddings
 from langchain_chroma import Chroma
@@ -23,8 +35,8 @@ from langchain_groq import ChatGroq
 from rag_chain import (
     CUSTOM_PROMPT,
     DOCUMENT_PROMPT,
-    GROQ_MODEL,
     HYBRID_PROMPT,
+    EmptyVectorStoreError,
     condense_question,
     load_vectorstore,
     retrieve_multi_entity,
@@ -37,62 +49,104 @@ st.set_page_config(
 )
 
 
+if not os.environ.get("GROQ_API_KEY", "").strip():
+    st.error(
+        "GROQ_API_KEY is not set. Add it to a .env file in the project root, "
+        "for example:\n\n`GROQ_API_KEY=your_groq_api_key_here`"
+    )
+    st.stop()
+
+
 @st.cache_resource(show_spinner="Loading knowledge base...")
 def get_default_resources():
     """Cache the default vector store and LLM instead of a fixed retriever chain."""
     vectordb = load_vectorstore()
-    llm = ChatGroq(model=GROQ_MODEL, temperature=0)
+    llm = ChatGroq(model=GROQ_MODEL, temperature=LLM_TEMPERATURE)
     return vectordb, llm
 
 
-vectordb, llm = get_default_resources()
+try:
+    vectordb, llm = get_default_resources()
+except EmptyVectorStoreError as error:
+    st.error(str(error))
+    st.stop()
 
 
 def invoke_with_rate_limit_handling(invoke):
-    """Run an LLM call without exposing Groq rate-limit tracebacks to users."""
-    try:
-        return invoke()
-    except groq.RateLimitError as error:
-        match = re.search(
-            r"try again in\s+((?:\d+m\s*)?\d+(?:\.\d+)?s)",
-            str(error),
-            re.IGNORECASE,
-        )
-        if match:
-            wait_time = match.group(1).replace(" ", "")
-            message = (
-                "This app has hit its daily usage limit for the AI model. "
-                f"Please try again in approximately {wait_time}."
+    """Retry transient Groq failures and show friendly errors without tracebacks."""
+    retryable_errors = (
+        groq.RateLimitError,
+        groq.APIConnectionError,
+        groq.APITimeoutError,
+    )
+    for attempt in range(MAX_PROVIDER_ATTEMPTS):
+        try:
+            return invoke()
+        except retryable_errors as error:
+            if attempt + 1 < MAX_PROVIDER_ATTEMPTS:
+                time.sleep(RETRY_BACKOFF_BASE_SECONDS * (2**attempt))
+                continue
+            if isinstance(error, groq.RateLimitError):
+                match = re.search(
+                    r"try again in\s+((?:\d+m\s*)?\d+(?:\.\d+)?s)",
+                    str(error),
+                    re.IGNORECASE,
+                )
+                wait_message = (
+                    f" Please try again in approximately {match.group(1).replace(' ', '')}."
+                    if match
+                    else " Please wait a moment and try again."
+                )
+                st.error(f"The AI provider is rate limiting requests.{wait_message}")
+            elif isinstance(error, groq.APITimeoutError):
+                st.error("The AI provider took too long to respond. Please try again.")
+            else:
+                st.error(
+                    "Could not connect to the AI provider. Check your connection "
+                    "and try again."
+                )
+        except groq.AuthenticationError:
+            st.error(
+                "The AI provider rejected the credentials. Check that GROQ_API_KEY "
+                "is valid."
             )
-        else:
-            message = (
-                "This app has hit its daily usage limit for the AI model. "
-                "Please try again later."
+        except groq.APIStatusError as error:
+            st.error(
+                "The AI provider returned an error "
+                f"(HTTP {error.status_code}). Please try again later."
             )
-        st.error(message)
+        except Exception:
+            st.error("An unexpected AI provider error occurred. Please try again.")
         return None
+    return None
 
 
 # ---------- HEADER ----------
 st.title("📊 Enterprise Document Assistant")
 
 def build_temp_chain_from_upload(uploaded_files):
-    """Process one or more uploaded PDFs into a fresh, in-memory-only vector store
+    """Process one or more uploaded PDFs into a fresh temporary vector store
     and QA chain — separate from the main 6-document knowledge base."""
 
     splitter = RecursiveCharacterTextSplitter(
-        chunk_size=800, chunk_overlap=100,
+        chunk_size=UPLOAD_CHUNK_SIZE,
+        chunk_overlap=UPLOAD_CHUNK_OVERLAP,
         separators=["\n\n", "\n", ". ", " ", ""]
     )
 
     all_chunks = []
     for uploaded_file in uploaded_files:
-        with tempfile.NamedTemporaryFile(delete=False, suffix=".pdf") as tmp:
-            tmp.write(uploaded_file.getvalue())
-            tmp_path = tmp.name
+        tmp_path = None
+        try:
+            with tempfile.NamedTemporaryFile(delete=False, suffix=".pdf") as tmp:
+                tmp_path = tmp.name
+                tmp.write(uploaded_file.getvalue())
 
-        loader = PyPDFLoader(tmp_path)
-        pages = loader.load()
+            loader = PyPDFLoader(tmp_path)
+            pages = loader.load()
+        finally:
+            if tmp_path and os.path.exists(tmp_path):
+                os.unlink(tmp_path)
 
         # Replace the ugly temp file path with the actual uploaded filename,
         # so citations look clean (e.g. "resume.pdf" instead of "tmp743on5ru.pdf")
@@ -102,40 +156,60 @@ def build_temp_chain_from_upload(uploaded_files):
         chunks = splitter.split_documents(pages)
         all_chunks.extend(chunks)
 
-    embeddings = HuggingFaceEmbeddings(model_name="BAAI/bge-small-en-v1.5")
+    embeddings = HuggingFaceEmbeddings(model_name=EMBEDDING_MODEL)
 
     # Use a fresh temp directory per upload session instead of pure in-memory —
     # avoids a known chromadb bug with repeated in-memory clients, and still
     # keeps this fully separate from the main chroma_db/ knowledge base
     temp_dir = tempfile.mkdtemp()
-    temp_vectordb = Chroma.from_documents(
-        documents=all_chunks,
-        embedding=embeddings,
-        persist_directory=temp_dir,
-    )
+    try:
+        temp_vectordb = Chroma.from_documents(
+            documents=all_chunks,
+            embedding=embeddings,
+            persist_directory=temp_dir,
+        )
 
-    retriever = temp_vectordb.as_retriever(search_kwargs={"k": 6})
-    llm = ChatGroq(model=GROQ_MODEL, temperature=0)
+        retriever = temp_vectordb.as_retriever(
+            search_kwargs={"k": UPLOAD_RETRIEVAL_K}
+        )
+        llm = ChatGroq(model=GROQ_MODEL, temperature=LLM_TEMPERATURE)
 
-    temp_chain = ConversationalRetrievalChain.from_llm(
-        llm=llm,
-        retriever=retriever,
-        return_source_documents=True,
-        combine_docs_chain_kwargs={"prompt": HYBRID_PROMPT},
-    )
-    return temp_chain
+        temp_chain = ConversationalRetrievalChain.from_llm(
+            llm=llm,
+            retriever=retriever,
+            return_source_documents=True,
+            combine_docs_chain_kwargs={"prompt": HYBRID_PROMPT},
+        )
+    except Exception:
+        shutil.rmtree(temp_dir, ignore_errors=True)
+        raise
+    return temp_chain, temp_dir
+
+
+def clear_upload_resources():
+    temp_dir = st.session_state.pop("temp_vectorstore_dir", None)
+    if temp_dir:
+        shutil.rmtree(temp_dir, ignore_errors=True)
+    st.session_state.pop("temp_chain", None)
+    st.session_state.pop("uploaded_filenames", None)
 
 # ---------- SIDEBAR ----------
 with st.sidebar:
     st.subheader("Documents indexed")
-    documents_list = [
-        "Apple 10-K (FY2024)",
-        "Microsoft 10-K (FY2024)",
-        "Google 10-K (FY2023)",
-        "CBSL Executive Summary (2024)",
-        "CBSL Macroeconomic Developments (2024)",
-        "CBSL Central Bank Policies (2024)",
+    source_metadata = vectordb.get(include=["metadatas"])["metadatas"] or []
+    source_files = [
+        metadata.get("source")
+        for metadata in source_metadata
+        if metadata and metadata.get("source")
     ]
+    documents_list = sorted(
+        {
+            os.path.basename(source.replace("\\", "/"))
+            for source in source_files
+        }
+    )
+    if not documents_list:
+        st.caption("No source file names are available in the index.")
     for doc in documents_list:
         st.markdown(f"📄 {doc}")
 
@@ -166,8 +240,11 @@ with st.sidebar:
     if uploaded_files:
         current_names = [f.name for f in uploaded_files]
         if st.session_state.get("uploaded_filenames") != current_names:
+            clear_upload_resources()
             with st.spinner(f"Processing {len(uploaded_files)} file(s)..."):
-                st.session_state["temp_chain"] = build_temp_chain_from_upload(uploaded_files)
+                temp_chain, temp_dir = build_temp_chain_from_upload(uploaded_files)
+                st.session_state["temp_chain"] = temp_chain
+                st.session_state["temp_vectorstore_dir"] = temp_dir
                 st.session_state["uploaded_filenames"] = current_names
                 st.session_state["messages"] = []  # fresh chat for the new documents
 
@@ -176,11 +253,17 @@ with st.sidebar:
             st.caption(f"📄 {name}")
 
         if st.button("Clear upload, return to default documents"):
-            st.session_state.pop("temp_chain", None)
-            st.session_state.pop("uploaded_filenames", None)
+            clear_upload_resources()
             st.session_state.pop("uploaded_pdfs", None)
             st.session_state["messages"] = []
             st.rerun()
+    elif (
+        st.session_state.get("temp_chain")
+        or st.session_state.get("temp_vectorstore_dir")
+        or st.session_state.get("uploaded_filenames")
+    ):
+        clear_upload_resources()
+        st.session_state["messages"] = []
 
 
 if st.session_state.get("temp_chain"):

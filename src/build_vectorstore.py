@@ -7,31 +7,61 @@ os.environ["ANONYMIZED_TELEMETRY"] = "False"
 
 from langchain_huggingface import HuggingFaceEmbeddings
 from langchain_chroma import Chroma
-from load_documents import load_all_documents, chunk_documents
-
-PERSIST_DIR = "chroma_db"
-COLLECTION_NAME = "enterprise_docs"
+from config import (
+    COLLECTION_NAME,
+    DATA_DIR,
+    EMBEDDING_MODEL,
+    EXPECTED_PDF_FILENAMES,
+    PERSIST_DIR,
+)
+from load_documents import chunk_documents, list_pdf_files, load_all_documents
 
 
 def build_vectorstore(chunks):
-    print("Loading embedding model (BAAI/bge-small-en-v1.5)... this downloads once, then caches locally.")
-    embeddings = HuggingFaceEmbeddings(model_name="BAAI/bge-small-en-v1.5")
+    if not chunks:
+        raise ValueError("Cannot build the vector store without document chunks.")
+
+    print(f"Loading embedding model ({EMBEDDING_MODEL})...")
+    embeddings = HuggingFaceEmbeddings(model_name=EMBEDDING_MODEL)
+
+    existing_vectordb = Chroma(
+        collection_name=COLLECTION_NAME,
+        embedding_function=embeddings,
+        persist_directory=str(PERSIST_DIR),
+    )
+    existing_vectordb.delete_collection()
 
     print(f"Embedding {len(chunks)} chunks and storing in ChromaDB...")
     vectordb = Chroma.from_documents(
         documents=chunks,
         embedding=embeddings,
         collection_name=COLLECTION_NAME,
-        persist_directory=PERSIST_DIR,
+        persist_directory=str(PERSIST_DIR),
     )
-    print(f"Done. Vector store saved to ./{PERSIST_DIR}")
+    collection_count = len(vectordb.get(include=["metadatas"])["ids"])
+    print(f"Done. Vector store saved to {PERSIST_DIR}")
+    print(f"Final collection count: {collection_count}")
     return vectordb
 
 
 if __name__ == "__main__":
+    pdf_files = list_pdf_files()
+    if not pdf_files:
+        expected_files = "\n".join(
+            f"  - {filename}" for filename in EXPECTED_PDF_FILENAMES
+        )
+        raise SystemExit(
+            f"No PDF files found in {DATA_DIR}.\n"
+            f"Add PDFs to the {DATA_DIR.name}/ directory. Expected file names:\n"
+            f"{expected_files}"
+        )
+
+    print(f"PDFs found: {len(pdf_files)}")
     documents = load_all_documents()
     chunks = chunk_documents(documents)
     print(f"Total chunks to embed: {len(chunks)}")
+    if not chunks:
+        raise SystemExit("PDF files were found, but no readable text chunks were extracted.")
 
     vectordb = build_vectorstore(chunks)
 
