@@ -21,6 +21,14 @@
 </p>
 
 <p align="center">
+  <a href="https://https://enterprise-doc-assistant.streamlit.app/"><img src="https://img.shields.io/badge/🚀%20Live%20Demo-Open%20App-success?style=for-the-badge" alt="Live Demo"></a>
+</p>
+
+<p align="center">
+  <sub>The public demo allows 15 questions per session and has uploads disabled. It may take a minute to wake up if it has been idle.</sub>
+</p>
+
+<p align="center">
   <a href="#overview">Overview</a> •
   <a href="#features">Features</a> •
   <a href="#architecture">Architecture</a> •
