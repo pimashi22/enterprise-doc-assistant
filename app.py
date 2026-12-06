@@ -23,6 +23,8 @@ from langchain_groq import ChatGroq
 from rag_chain import (
     CUSTOM_PROMPT,
     DOCUMENT_PROMPT,
+    GROQ_MODEL,
+    HYBRID_PROMPT,
     condense_question,
     load_vectorstore,
     retrieve_multi_entity,
@@ -39,7 +41,7 @@ st.set_page_config(
 def get_default_resources():
     """Cache the default vector store and LLM instead of a fixed retriever chain."""
     vectordb = load_vectorstore()
-    llm = ChatGroq(model="llama-3.3-70b-versatile", temperature=0)
+    llm = ChatGroq(model=GROQ_MODEL, temperature=0)
     return vectordb, llm
 
 
@@ -113,13 +115,13 @@ def build_temp_chain_from_upload(uploaded_files):
     )
 
     retriever = temp_vectordb.as_retriever(search_kwargs={"k": 6})
-    llm = ChatGroq(model="llama-3.3-70b-versatile", temperature=0)
+    llm = ChatGroq(model=GROQ_MODEL, temperature=0)
 
     temp_chain = ConversationalRetrievalChain.from_llm(
         llm=llm,
         retriever=retriever,
         return_source_documents=True,
-        combine_docs_chain_kwargs={"prompt": CUSTOM_PROMPT},
+        combine_docs_chain_kwargs={"prompt": HYBRID_PROMPT},
     )
     return temp_chain
 

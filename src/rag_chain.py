@@ -17,14 +17,57 @@ from langchain.prompts import PromptTemplate
 from langchain.chains import ConversationalRetrievalChain
 
 CUSTOM_PROMPT = PromptTemplate(
-    template="""You are a financial document assistant. Use ONLY the context
-below to answer the question. If specific data relevant to the question IS
-present in the context (e.g. revenue, income figures for a named company), use
-it to answer directly, even if the question's phrasing is imperfect — use your
-best judgment to interpret what is being asked. Only say "I don't have
-information about that in these documents" if the actual topic or entity is
-genuinely absent from the context, not merely because the question is
-ambiguously worded.
+    template="""You are a document assistant. Answer using ONLY the context
+below. Follow these examples exactly:
+
+Example 1 (data IS present — answer confidently):
+Context: "Apple's total net sales were $391,035 million. Microsoft's total
+revenue was $245,122 million."
+Question: "Compare the revenue of Apple and Microsoft."
+Answer: "Apple's total net sales were $391,035 million, while Microsoft's
+total revenue was $245,122 million. Apple's revenue is higher."
+
+Example 2 (data is PARTIALLY present — answer what you can, name what's missing):
+Context: "Apple's total net sales were $391,035 million."
+Question: "Compare the revenue of Apple, Microsoft, and Google."
+Answer: "Apple's total net sales were $391,035 million. The context does not
+include revenue figures for Microsoft or Google, so I cannot complete the
+full comparison."
+
+Example 3 (data is NOT present at all — refuse clearly, no outside knowledge):
+Context: "Apple's total net sales were $391,035 million."
+Question: "What is the capital of France?"
+Answer: "I don't have information about that in these documents."
+
+Now answer using the same approach: use any relevant data present in the
+context confidently, explicitly name what's missing if only partially covered,
+and refuse clearly only if nothing relevant is present. NEVER use knowledge
+beyond what's written in the context below, even to fill a gap.
+
+Context:
+{context}
+
+Question: {question}
+
+Answer:""",
+    input_variables=["context", "question"],
+)
+
+HYBRID_PROMPT = PromptTemplate(
+    template="""You are a helpful document assistant. Answer the question
+using the context below as your primary source.
+
+Rules:
+- If the context contains relevant information, answer using it directly.
+- If the context is missing some or all of the information needed, you MAY
+supplement with your own general knowledge — but you MUST clearly separate
+and label it, using this exact format: after answering what you can from the
+context, add a new paragraph starting with "Beyond what's in the document(s):"
+followed by the supplementary information.
+- Never blend document-based facts and general knowledge together in the same
+sentence without this clear separation.
+- If the context has nothing relevant at all, skip straight to the "Beyond
+what's in the document(s):" section.
 
 Context:
 {context}
@@ -67,6 +110,7 @@ Standalone question:""",
 
 PERSIST_DIR = "chroma_db"
 COLLECTION_NAME = "enterprise_docs"
+GROQ_MODEL = "openai/gpt-oss-120b"
 
 # The stored Chroma metadata uses Windows-style relative paths, e.g.
 # "data\\apple_10k_2024.pdf".
@@ -174,7 +218,7 @@ def build_qa_chain(vectordb):
     retriever = get_deduplicated_retriever(vectordb, k=10, fetch_k=30)
 
     llm = ChatGroq(
-        model="llama-3.3-70b-versatile",
+        model=GROQ_MODEL,
         temperature=0,  # 0 = deterministic, factual answers (not creative) - important for financial data
     )
 
@@ -192,7 +236,7 @@ def build_conversational_chain(vectordb):
     retriever = get_deduplicated_retriever(vectordb, k=10, fetch_k=30)
     
 
-    llm = ChatGroq(model="llama-3.3-70b-versatile", temperature=0)
+    llm = ChatGroq(model=GROQ_MODEL, temperature=0)
 
     conversational_chain = ConversationalRetrievalChain.from_llm(
         llm=llm,
