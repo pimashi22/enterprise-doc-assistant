@@ -1,54 +1,159 @@
-# Enterprise Document Intelligence Assistant
+<h1 align="center">📄 Enterprise Document Intelligence Assistant</h1>
 
-Ask grounded questions about selected public-company filings and Sri Lankan central-bank economic reports, or upload PDFs for a separate document chat.
+<h3 align="center">Cited answers from company filings and central-bank reports, powered by RAG</h3>
 
-![Python 3.11](https://img.shields.io/badge/Python-3.11-3776AB?logo=python&logoColor=white)
-![Streamlit](https://img.shields.io/badge/Streamlit-1.38.0-FF4B4B?logo=streamlit&logoColor=white)
-![LangChain](https://img.shields.io/badge/LangChain-0.3.7-1C3C3C)
-![ChromaDB](https://img.shields.io/badge/ChromaDB-0.5.18-6A5ACD)
-![Groq](https://img.shields.io/badge/Groq-API-F55036)
-[![Tests](https://github.com/pimashi22/enterprise-doc-assistant/actions/workflows/tests.yml/badge.svg)](https://github.com/pimashi22/enterprise-doc-assistant/actions/workflows/tests.yml)
+<p align="center">
+  <strong>Ask grounded questions about SEC 10-K filings and Sri Lankan central-bank economic reports, or upload your own PDFs for a separate document chat. Every answer shows its source file and page.</strong>
+</p>
 
-## Overview
+<p align="center">
+  <img src="https://img.shields.io/badge/Python-3.11-3776AB?style=for-the-badge&logo=python&logoColor=white" alt="Python">
+  <img src="https://img.shields.io/badge/Streamlit-UI-FF4B4B?style=for-the-badge&logo=streamlit&logoColor=white" alt="Streamlit">
+  <img src="https://img.shields.io/badge/LangChain-RAG-1C3C3C?style=for-the-badge" alt="LangChain">
+  <img src="https://img.shields.io/badge/ChromaDB-Vector%20Store-6A5ACD?style=for-the-badge" alt="ChromaDB">
+  <img src="https://img.shields.io/badge/Groq-LLM-F55036?style=for-the-badge" alt="Groq">
+</p>
 
-This project is a local Streamlit retrieval-augmented generation (RAG) application for asking questions about a small collection of financial PDFs. It loads PDFs from `data/`, splits their text into chunks, embeds those chunks with BAAI BGE, and stores them in a persistent Chroma collection. For a question, it retrieves relevant passages and asks a Groq-hosted language model to answer from the supplied context.
+<p align="center">
+  <a href="https://github.com/pimashi22/enterprise-doc-assistant/actions/workflows/tests.yml"><img src="https://github.com/pimashi22/enterprise-doc-assistant/actions/workflows/tests.yml/badge.svg" alt="Tests"></a>
+  <img src="https://img.shields.io/badge/license-MIT-lightgrey?style=flat-square" alt="License">
+  <img src="https://img.shields.io/badge/embeddings-BAAI%20bge--small--en--v1.5-blue?style=flat-square" alt="Embeddings">
+</p>
 
-The default knowledge base expects three SEC 10-K filings and three documents from the Central Bank of Sri Lanka (CBSL) Annual Economic Review 2024. Users can also upload PDFs in the UI; those uploads are processed in an isolated temporary vector store rather than added to the default index.
+<p align="center">
+  <a href="#overview">Overview</a> •
+  <a href="#features">Features</a> •
+  <a href="#architecture">Architecture</a> •
+  <a href="#tech-stack">Tech Stack</a> •
+  <a href="#quick-start">Quick Start</a> •
+  <a href="#limitations">Limitations</a>
+</p>
 
-Python 3.11 is the version used by CI. Runtime dependency versions are pinned in `requirements.txt` to the project's tested set.
+<!-- SCREENSHOT: save an image as docs/images/app-overview.png, then uncomment
+<p align="center">
+  <img src="docs/images/app-overview.png" alt="Enterprise Document Intelligence Assistant" width="90%">
+</p>
+-->
 
-## Key Features
+---
 
-- Indexes local PDFs and persists their embeddings in ChromaDB.
-- Rebuilds the default collection instead of adding duplicate chunks.
-- Retrieves separately by source filing when a question names multiple supported companies, then deduplicates results by source and page.
-- Rewrites follow-up questions before retrieval and displays retrieved source filenames and page numbers with answers.
-- Uses a context-only prompt for the default index; the uploaded-document flow uses a separate prompt that labels any supplementary general knowledge.
-- Supports multiple uploaded PDFs in an isolated temporary store and cleans up temporary files and stores when uploads are replaced or cleared.
-- Shows the source filenames actually present in the default collection and provides example questions in the sidebar.
-- Checks for a missing Groq API key and a missing or empty default index, and displays friendly provider errors with retries for transient failures.
+<a id="overview"></a>
+## 🔎 Overview
 
-## Architecture
+This is a local **retrieval-augmented generation (RAG)** application built with Streamlit. It loads PDFs from `data/`, splits them into chunks, embeds them with BAAI BGE, and stores them in a persistent ChromaDB collection. For each question it retrieves the most relevant passages and asks a Groq-hosted language model to answer **only from the supplied context**, with citations.
+
+The default knowledge base covers **three SEC 10-K filings** (Apple, Microsoft, Google) and **three Central Bank of Sri Lanka (CBSL) Annual Economic Review 2024 documents**. You can also upload your own PDFs in the sidebar. Uploads are handled in an isolated temporary store and never mixed into the default index.
+
+### 📊 At a Glance
+
+| 📚 Source PDFs | 📄 Pages indexed | 🧩 Chunks | 🧪 Automated tests | 🤖 LLM |
+| :---: | :---: | :---: | :---: | :---: |
+| **6** | **449** | **1,419** | **20** | **Groq** |
+
+### 📈 The Default Corpus
+
+```mermaid
+pie showData title Pages indexed per document (449 total)
+    "Microsoft 10-K 2024" : 161
+    "Google 10-K 2023" : 136
+    "Apple 10-K 2024" : 78
+    "CBSL Macroeconomic Developments" : 54
+    "CBSL Central Bank Policies" : 18
+    "CBSL Executive Summary" : 2
+```
+
+---
+
+<a id="features"></a>
+## ✨ Features
+
+<table>
+<tr>
+<td width="50%" valign="top">
+
+### 🎯 Grounded, Cited Answers
+
+- Context-only prompt for the default index
+- Source filename and page shown with every answer
+- Says so when the documents do not contain the answer
+
+</td>
+<td width="50%" valign="top">
+
+### 🏢 Multi-Company Retrieval
+
+- Detects questions that name several supported companies
+- Retrieves separately per filing, so one company cannot crowd out another
+- Deduplicates results by source and page
+
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+
+### 💬 Conversational Follow-ups
+
+- Rewrites follow-up questions using chat history before retrieval
+- Understands references like "what about last year?"
+- Sidebar with example questions
+
+</td>
+<td width="50%" valign="top">
+
+### 📤 Upload Your Own PDFs
+
+- Multiple PDFs in an isolated temporary vector store
+- Separate prompt that labels any supplementary general knowledge
+- Temporary files and stores are cleaned up when uploads are replaced or cleared
+
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+
+### 🛡️ Reliability
+
+- Checks for a missing Groq API key with a clear setup message
+- Detects a missing or empty index and says how to build it
+- Friendly provider errors with retries for transient failures
+
+</td>
+<td width="50%" valign="top">
+
+### ♻️ Repeatable Indexing
+
+- Rebuilding recreates the collection, so there are no duplicate chunks
+- Portable source paths (forward slashes) for Windows and Linux
+- Sidebar lists the sources actually present in the index
+
+</td>
+</tr>
+</table>
+
+---
+
+<a id="architecture"></a>
+## 🏗️ Architecture
 
 ```mermaid
 flowchart TD
-    subgraph Default["Default indexed documents"]
+    subgraph Default["📚 Default indexed documents"]
         PDFs["Six PDFs in data/"] --> Loader["PyPDFLoader<br/>load pages"]
         Loader --> Splitter["Recursive text chunking<br/>1200 chars, 200 overlap"]
         Splitter --> BGE["BGE small English embeddings"]
-        BGE --> Chroma["Persistent ChromaDB<br/>chroma_db/"]
+        BGE --> Chroma[("Persistent ChromaDB<br/>chroma_db/")]
     end
 
-    subgraph Uploads["Optional uploaded-document branch"]
+    subgraph Uploads["📤 Optional uploaded-document branch"]
         Upload["PDFs uploaded in Streamlit"] --> TempPDF["Temporary PDF files"]
         TempPDF --> UploadLoader["PyPDFLoader and upload chunking<br/>800 chars, 100 overlap"]
         UploadLoader --> UploadBGE["BGE small English embeddings"]
-        UploadBGE --> TempChroma["Temporary isolated ChromaDB"]
+        UploadBGE --> TempChroma[("Temporary isolated ChromaDB")]
     end
 
-    Question["User question"] --> Route{"Which documents are active?"}
+    Question(["💬 User question"]) --> Route{"Which documents<br/>are active?"}
     Route -->|Default index| Followup["Rewrite follow-up question<br/>when chat history exists"]
-    Followup --> Entity{"Multiple supported companies?"}
+    Followup --> Entity{"Multiple supported<br/>companies?"}
     Chroma --> Entity
     Entity -->|Yes| Filter["Per-company source filters"]
     Entity -->|No| DefaultRetrieve["Default similarity retrieval"]
@@ -56,32 +161,41 @@ flowchart TD
     DefaultRetrieve --> Dedup
     Dedup --> StrictContext["Context and strict answer prompt"]
 
-    TempChroma --> UploadRetrieve["Conversational upload retriever"]
+    Route -->|Uploaded documents| UploadRetrieve["Conversational upload retriever"]
+    TempChroma --> UploadRetrieve
     UploadRetrieve --> HybridContext["Context and hybrid upload prompt"]
-    Route -->|Uploaded documents| UploadRetrieve
 
-    StrictContext --> Groq["Groq chat model"]
+    StrictContext --> Groq{{"🤖 Groq chat model"}}
     HybridContext --> Groq
-    Groq --> Answer["Answer with source citations<br/>(filename and page)"]
+    Groq --> Answer(["✅ Answer with source citations<br/>filename and page"])
+
+    style Question fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    style Groq fill:#fef3c7,stroke:#d97706,color:#78350f
+    style Answer fill:#d1fae5,stroke:#059669,color:#064e3b
 ```
 
-## Tech Stack
+---
+
+<a id="tech-stack"></a>
+## 🛠️ Tech Stack
 
 | Area | Technology |
 | --- | --- |
-| Language and runtime | Python 3.11 |
-| UI | Streamlit 1.38.0 |
-| RAG orchestration | LangChain 0.3.7, langchain-community 0.3.5 |
-| Vector store | ChromaDB 0.5.18, langchain-chroma 0.1.4 |
-| Embeddings | `BAAI/bge-small-en-v1.5` via sentence-transformers 3.2.1 and langchain-huggingface 0.1.2 |
-| PDF loading | PyPDFLoader and pypdf 5.1.0 |
-| LLM provider | Groq via langchain-groq 0.2.1 and groq 0.37.1; model configured as `openai/gpt-oss-120b` |
-| Configuration | `python-dotenv` 1.0.1 |
-| Tests | pytest, with a GitHub Actions workflow targeting Python 3.11 |
+| **Language and runtime** | Python 3.11 |
+| **UI** | Streamlit 1.38.0 |
+| **RAG orchestration** | LangChain 0.3.7, langchain-community 0.3.5 |
+| **Vector store** | ChromaDB 0.5.18, langchain-chroma 0.1.4 |
+| **Embeddings** | `BAAI/bge-small-en-v1.5` via sentence-transformers 3.2.1 and langchain-huggingface 0.1.2 |
+| **PDF loading** | PyPDFLoader and pypdf 5.1.0 |
+| **LLM provider** | Groq via langchain-groq 0.2.1 and groq 0.37.1, model `openai/gpt-oss-120b` |
+| **Configuration** | python-dotenv 1.0.1 |
+| **Testing and CI** | pytest, GitHub Actions on Python 3.11 |
 
-Dependency versions for the application stack are pinned in `requirements.txt`. The development requirements include that file and pytest.
+Application dependencies are pinned in `requirements.txt` to a tested set. The development requirements add pytest on top.
 
-## Project Structure
+---
+
+## 📁 Project Structure
 
 ```text
 .
@@ -92,13 +206,12 @@ Dependency versions for the application stack are pinned in `requirements.txt`. 
 │   └── README.md                 # document sources and required filenames
 ├── src/
 │   ├── build_vectorstore.py      # rebuild the persistent Chroma index
-│   ├── config.py                 # models, paths, chunking, and retrieval settings
-│   ├── load_documents.py         # PDF discovery, loading, and chunking
+│   ├── config.py                 # models, paths, chunking and retrieval settings
+│   ├── load_documents.py         # PDF discovery, loading and chunking
 │   ├── provider_errors.py        # friendly provider errors and retry behavior
-│   └── rag_chain.py              # prompts, retrieval, filtering, and citations
+│   └── rag_chain.py              # prompts, retrieval, filtering and citations
 ├── tests/                        # focused pytest coverage
 ├── .env.example                  # Groq API key placeholder
-├── .gitignore
 ├── app.py                        # Streamlit application entry point
 ├── LICENSE
 ├── pytest.ini
@@ -106,28 +219,65 @@ Dependency versions for the application stack are pinned in `requirements.txt`. 
 └── requirements.txt              # pinned runtime dependencies
 ```
 
-The PDFs and generated `chroma_db/` index are local and gitignored. Add screenshots under `docs/images/` when available.
+The PDFs and the generated `chroma_db/` index are local and gitignored.
 
-<!-- Screenshots: place image files in docs/images/ and embed them in this section. -->
+<!-- SCREENSHOTS: uncomment once you have images in docs/images/
+## 🖼️ Screenshots
 
-## Required Documents
+<table>
+<tr>
+<td width="50%" align="center">
+  <img src="docs/images/cited-answer.png" alt="Cited answer"><br>
+  <sub><b>Cited answers</b> with source file and page</sub>
+</td>
+<td width="50%" align="center">
+  <img src="docs/images/multi-company.png" alt="Multi-company comparison"><br>
+  <sub><b>Multi-company comparison</b> with per-filing retrieval</sub>
+</td>
+</tr>
+<tr>
+<td width="50%" align="center">
+  <img src="docs/images/upload-chat.png" alt="Upload chat"><br>
+  <sub><b>Upload your own PDFs</b> in an isolated store</sub>
+</td>
+<td width="50%" align="center">
+  <img src="docs/images/sidebar.png" alt="Sidebar"><br>
+  <sub><b>Sidebar</b> with indexed sources and example questions</sub>
+</td>
+</tr>
+</table>
+-->
 
-Place the following files directly in `data/`. The source PDFs are not included in the repository. See [data/README.md](data/README.md) for numbered download and conversion instructions.
+---
+
+## 📚 Required Documents
+
+Place these files directly in `data/`. The PDFs are not included in the repository. See [data/README.md](data/README.md) for numbered download and conversion steps.
 
 | Required filename | Document | Source |
 | --- | --- | --- |
 | `apple_10k_2024.pdf` | Apple FY2024 Form 10-K | [SEC filing](https://www.sec.gov/Archives/edgar/data/320193/000032019324000123/aapl-20240928.htm) |
 | `microsoft_10k_2024.pdf` | Microsoft FY2024 Form 10-K | [SEC filing](https://www.sec.gov/Archives/edgar/data/789019/000095017024087843/msft-20240630.htm) |
 | `google_10k_2023.pdf` | Google FY2023 Form 10-K | [SEC filing](https://www.sec.gov/Archives/edgar/data/1652044/000165204424000022/goog-20231231.htm) |
-| `cbsl_executive_summary_2024.pdf` | CBSL Annual Economic Review 2024 — executive summary | [CBSL publication page](https://www.cbsl.gov.lk/en/publications/economic-and-financial-reports/annual-economic-review/annual-economic-review-2024) |
-| `cbsl_macroeconomic_developments_2024.pdf` | CBSL Annual Economic Review 2024 — macroeconomic developments | [CBSL publication page](https://www.cbsl.gov.lk/en/publications/economic-and-financial-reports/annual-economic-review/annual-economic-review-2024) |
-| `cbsl_central_bank_policies_2024.pdf` | CBSL Annual Economic Review 2024 — central bank policies | [CBSL publication page](https://www.cbsl.gov.lk/en/publications/economic-and-financial-reports/annual-economic-review/annual-economic-review-2024) |
+| `cbsl_executive_summary_2024.pdf` | CBSL Annual Economic Review 2024, executive summary | [CBSL publication page](https://www.cbsl.gov.lk/en/publications/economic-and-financial-reports/annual-economic-review/annual-economic-review-2024) |
+| `cbsl_macroeconomic_developments_2024.pdf` | CBSL Annual Economic Review 2024, macroeconomic developments | [CBSL publication page](https://www.cbsl.gov.lk/en/publications/economic-and-financial-reports/annual-economic-review/annual-economic-review-2024) |
+| `cbsl_central_bank_policies_2024.pdf` | CBSL Annual Economic Review 2024, central bank policies | [CBSL publication page](https://www.cbsl.gov.lk/en/publications/economic-and-financial-reports/annual-economic-review/annual-economic-review-2024) |
 
-SEC filings are provided as web pages; save or convert each filing to PDF and use the exact filename above. For CBSL, obtain the 2024 Annual Economic Review from the publication page and save the corresponding three report sections as separate PDFs using the required names.
+> SEC filings are published as web pages. Save or convert each one to PDF and use the exact filename above. For CBSL, download the 2024 Annual Economic Review and save the three report sections as separate PDFs with the required names.
 
-## Setup
+---
 
-### Windows PowerShell
+<a id="quick-start"></a>
+## ⚙️ Quick Start
+
+### 1. Clone and install
+
+```bash
+git clone https://github.com/pimashi22/enterprise-doc-assistant.git
+cd enterprise-doc-assistant
+```
+
+**Windows PowerShell**
 
 ```powershell
 py -3.11 -m venv venv
@@ -137,14 +287,7 @@ Copy-Item .env.example .env
 notepad .env
 ```
 
-In `.env`, replace the placeholder with your Groq API key. Obtain and place all six PDFs in `data/` as listed in [Required Documents](#required-documents), then build the index and start the app:
-
-```powershell
-python src\build_vectorstore.py
-streamlit run app.py
-```
-
-### macOS and Linux
+**macOS / Linux**
 
 ```bash
 python3.11 -m venv venv
@@ -154,48 +297,76 @@ cp .env.example .env
 ${EDITOR:-nano} .env
 ```
 
-In `.env`, replace the placeholder with your Groq API key. Obtain and place all six PDFs in `data/` as listed in [Required Documents](#required-documents), then build the index and start the app:
+In `.env`, replace the placeholder with your own Groq API key. Never commit this file.
+
+### 2. Add the documents and build the index
+
+Put the six PDFs in `data/` (see [Required Documents](#-required-documents)), then:
 
 ```bash
 python src/build_vectorstore.py
+```
+
+Re-run this command whenever you add or replace PDFs. Each build recreates the collection, so there are no duplicates.
+
+### 3. Run the app
+
+```bash
 streamlit run app.py
 ```
 
-The index is saved in `chroma_db/`. Re-run the build command after adding or replacing source PDFs; each build recreates the collection.
+---
 
-## Usage
+## 💡 Usage
 
-Open the local URL printed by Streamlit, then ask questions such as:
+Open the local URL printed by Streamlit, then try questions like:
 
-- “What was Apple's total revenue and how did it compare to Microsoft's?”
-- “What are the main risk factors mentioned in Google's 10-K?”
-- “Summarize the CBSL's stance on monetary policy.”
+- 💬 *"What was Apple's total revenue and how did it compare to Microsoft's?"*
+- 💬 *"What are the main risk factors mentioned in Google's 10-K?"*
+- 💬 *"Summarize the CBSL's stance on monetary policy."*
 
-The default collection prompt answers from retrieved document context and says when the documents do not contain the answer. Follow-up questions use the conversation history to resolve references. You can alternatively upload one or more PDFs in the sidebar to chat with those files in a separate temporary index. Answers show the source filename and page where available.
+Follow-up questions use the conversation history to resolve references. To chat with your own files instead, upload one or more PDFs in the sidebar. They are processed in a separate temporary index.
 
-## Testing
+---
 
-Install the development dependencies and run the test suite:
+## 🧪 Testing
 
 ```bash
 python -m pip install -r requirements-dev.txt
 python -m pytest
 ```
 
-The tests cover PDF loading and chunking, vector-store rebuild behavior, source filtering and deduplication, prompt selection, empty-index handling, and provider error/retry behavior. Embeddings are replaced with deterministic fakes in tests so they do not download the configured embedding model.
+The tests cover PDF loading and chunking, vector-store rebuild behavior, source filtering and deduplication, prompt selection, empty-index handling, and provider error and retry behavior. Embeddings are replaced with deterministic fakes, so the tests do not download the embedding model. The same suite runs on every push through GitHub Actions.
 
-## Limitations
+---
 
-- A valid Groq API key and network access to the Groq API are required to generate answers.
-- The application and Chroma index are local; deployment and multi-user persistence are not configured.
-- There is no user authentication or access-control layer.
-- Retrieved text from uploaded PDFs is sent to Groq as context for answer generation. Do not upload documents you are not permitted to share with the provider.
-- The configured sources and prompts target English-language financial documents; other languages and document types have not been evaluated.
-- The project is pinned to LangChain 0.3 and uses its legacy chain APIs; it has not been migrated to LangChain 1.x.
+<a id="limitations"></a>
+## ⚠️ Limitations
 
-## Roadmap
+- A valid **Groq API key** and network access to Groq are required to generate answers.
+- The app and the Chroma index are **local**. Deployment and multi-user persistence are not configured.
+- There is **no authentication or access control**.
+- Retrieved text from uploaded PDFs is **sent to Groq** as context. Do not upload documents you are not permitted to share with the provider.
+- Sources and prompts target **English-language financial documents**. Other languages and document types have not been evaluated.
+- The project is pinned to **LangChain 0.3** and uses its legacy chain APIs. It has not been migrated to LangChain 1.x.
+- No retrieval-quality benchmark has been run yet.
 
-- Migrate the RAG implementation to LangChain 1.x.
-- Add an evaluation set and repeatable measurements for retrieval quality.
-- Prepare and document a deployment configuration.
-- Add authentication and appropriate access controls.
+---
+
+## 🚀 Roadmap
+
+- [ ] Migrate the RAG implementation to LangChain 1.x
+- [ ] Add an evaluation set and repeatable measurements for retrieval quality
+- [ ] Prepare and document a deployment configuration
+- [ ] Add authentication and access controls
+- [ ] Add screenshots and a short demo recording
+
+---
+
+<p align="center">
+  Built by <a href="https://github.com/pimashi22"><strong>Pimashi</strong></a>
+  <br><br>
+  <strong>📄 Enterprise Document Intelligence Assistant</strong>
+  <br>
+  <em>Grounded answers. Visible sources. Honest limits.</em>
+</p>
