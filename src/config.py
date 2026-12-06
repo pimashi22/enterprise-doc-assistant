@@ -1,11 +1,28 @@
 """Shared configuration for document ingestion and the Streamlit app."""
 
+import os
 from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 DATA_DIR = PROJECT_ROOT / "data"
 PERSIST_DIR = PROJECT_ROOT / "chroma_db"
 COLLECTION_NAME = "enterprise_docs"
+
+
+def parse_demo_mode(value: str | None) -> bool:
+    return (value or "").strip().lower() in {"true", "1", "yes"}
+
+
+DEMO_MODE = parse_demo_mode(os.environ.get("DEMO_MODE"))
+DEMO_MAX_QUESTIONS = 15
+
+
+def demo_question_limit_reached(
+    question_count: int,
+    max_questions: int = DEMO_MAX_QUESTIONS,
+) -> bool:
+    return question_count >= max_questions
+
 
 GROQ_MODEL = "openai/gpt-oss-120b"
 EMBEDDING_MODEL = "BAAI/bge-small-en-v1.5"

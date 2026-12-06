@@ -12,14 +12,6 @@ os.environ["ANONYMIZED_TELEMETRY"] = "False"
 # Allow importing from src/ — this MUST happen before any "from rag_chain import ..." line
 sys.path.append(os.path.join(os.path.dirname(__file__), "src"))
 
-from config import (
-    EMBEDDING_MODEL,
-    GROQ_MODEL,
-    LLM_TEMPERATURE,
-    UPLOAD_CHUNK_OVERLAP,
-    UPLOAD_CHUNK_SIZE,
-    UPLOAD_RETRIEVAL_K,
-)
 from langchain_community.document_loaders import PyPDFLoader
 from langchain_huggingface import HuggingFaceEmbeddings
 from langchain_chroma import Chroma
@@ -34,6 +26,17 @@ from rag_chain import (
     load_vectorstore,
     retrieve_multi_entity,
     select_answer_prompt,
+)
+from config import (
+    DEMO_MAX_QUESTIONS,
+    DEMO_MODE,
+    EMBEDDING_MODEL,
+    GROQ_MODEL,
+    LLM_TEMPERATURE,
+    UPLOAD_CHUNK_OVERLAP,
+    UPLOAD_CHUNK_SIZE,
+    UPLOAD_RETRIEVAL_K,
+    demo_question_limit_reached,
 )
 from provider_errors import invoke_with_provider_retry
 
@@ -72,8 +75,19 @@ def invoke_with_rate_limit_handling(invoke):
     return invoke_with_provider_retry(invoke, st.error)
 
 
+def show_demo_limit_message():
+    st.info(
+        f"You've reached the {DEMO_MAX_QUESTIONS}-question public demo limit "
+        "for this browser session. To continue, run the project locally with "
+        "your own GROQ_API_KEY: `python -m pip install -r requirements.txt`, "
+        "`python src/build_vectorstore.py`, then `streamlit run app.py`."
+    )
+
+
 # ---------- HEADER ----------
 st.title("📊 Enterprise Document Assistant")
+if DEMO_MODE:
+    st.caption("Public demo: limited questions, uploads disabled")
 
 def build_temp_chain_from_upload(uploaded_files):
     """Process one or more uploaded PDFs into a fresh temporary vector store
@@ -182,44 +196,49 @@ with st.sidebar:
             st.session_state["pending_question"] = question
 
     st.divider()
-    st.subheader("Or upload your own document")
-    uploaded_files = st.file_uploader(
-        "Upload PDFs",
-        type=["pdf"],
-        accept_multiple_files=True,
-        key="uploaded_pdfs",
-    )
-
-    if uploaded_files:
-        current_names = [f.name for f in uploaded_files]
-        if st.session_state.get("uploaded_filenames") != current_names:
-            clear_upload_resources()
-            with st.spinner(f"Processing {len(uploaded_files)} file(s)..."):
-                temp_chain, temp_dir = build_temp_chain_from_upload(uploaded_files)
-                st.session_state["temp_chain"] = temp_chain
-                st.session_state["temp_vectorstore_dir"] = temp_dir
-                st.session_state["uploaded_filenames"] = current_names
-                st.session_state["messages"] = []  # fresh chat for the new documents
-
-        st.success(f"Chatting with {len(current_names)} uploaded file(s):")
-        for name in current_names:
-            st.caption(f"📄 {name}")
-
-        if st.button("Clear upload, return to default documents"):
-            clear_upload_resources()
-            st.session_state.pop("uploaded_pdfs", None)
-            st.session_state["messages"] = []
-            st.rerun()
-    elif (
-        st.session_state.get("temp_chain")
-        or st.session_state.get("temp_vectorstore_dir")
-        or st.session_state.get("uploaded_filenames")
-    ):
+    if DEMO_MODE:
+        st.caption("PDF uploads are disabled in the public demo.")
         clear_upload_resources()
-        st.session_state["messages"] = []
+        st.session_state.pop("uploaded_pdfs", None)
+    else:
+        st.subheader("Or upload your own document")
+        uploaded_files = st.file_uploader(
+            "Upload PDFs",
+            type=["pdf"],
+            accept_multiple_files=True,
+            key="uploaded_pdfs",
+        )
+
+        if uploaded_files:
+            current_names = [f.name for f in uploaded_files]
+            if st.session_state.get("uploaded_filenames") != current_names:
+                clear_upload_resources()
+                with st.spinner(f"Processing {len(uploaded_files)} file(s)..."):
+                    temp_chain, temp_dir = build_temp_chain_from_upload(uploaded_files)
+                    st.session_state["temp_chain"] = temp_chain
+                    st.session_state["temp_vectorstore_dir"] = temp_dir
+                    st.session_state["uploaded_filenames"] = current_names
+                    st.session_state["messages"] = []
+
+            st.success(f"Chatting with {len(current_names)} uploaded file(s):")
+            for name in current_names:
+                st.caption(f"📄 {name}")
+
+            if st.button("Clear upload, return to default documents"):
+                clear_upload_resources()
+                st.session_state.pop("uploaded_pdfs", None)
+                st.session_state["messages"] = []
+                st.rerun()
+        elif (
+            st.session_state.get("temp_chain")
+            or st.session_state.get("temp_vectorstore_dir")
+            or st.session_state.get("uploaded_filenames")
+        ):
+            clear_upload_resources()
+            st.session_state["messages"] = []
 
 
-if st.session_state.get("temp_chain"):
+if not DEMO_MODE and st.session_state.get("temp_chain"):
     st.caption("Ask questions about your uploaded PDFs.")
 else:
     st.caption("Ask questions across Apple, Microsoft, and Google 10-K filings, plus the CBSL Annual Economic Review")
@@ -243,6 +262,17 @@ typed_question = st.chat_input("Ask about these documents...")
 question = typed_question or st.session_state.pop("pending_question", None)
 
 if question:
+    if DEMO_MODE:
+        question_count = st.session_state.get("demo_question_count", 0)
+        if demo_question_limit_reached(question_count):
+            show_demo_limit_message()
+            st.stop()
+
+        question_count += 1
+        st.session_state["demo_question_count"] = question_count
+        if demo_question_limit_reached(question_count):
+            show_demo_limit_message()
+
     # Show the user's question immediately
     st.session_state["messages"].append({"role": "user", "content": question})
     with st.chat_message("user"):
@@ -258,7 +288,7 @@ if question:
                 if messages[i]["role"] == "user" and messages[i+1]["role"] == "assistant":
                     chat_history_pairs.append((messages[i]["content"], messages[i+1]["content"]))
 
-            if active_chain := st.session_state.get("temp_chain"):
+            if not DEMO_MODE and (active_chain := st.session_state.get("temp_chain")):
                 # Uploaded documents continue to use their isolated temporary chain.
                 result = invoke_with_rate_limit_handling(
                     lambda: active_chain.invoke({
